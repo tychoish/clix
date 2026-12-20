@@ -166,6 +166,7 @@
 
 (ert-deftest clix-test/autoload-expansion-lazy-dispatch ()
   "Autoloaded `register-clix-flag' defers loading its library until flag match."
+  (skip-unless (assq 'autoload-macro macro-declarations-alist))
   (let* ((tmp-dir (make-temp-file "clix-autoload-" t))
          (src-file (expand-file-name "clix-lazy-sample.el" tmp-dir))
          (autoloads-file (expand-file-name "clix-lazy-sample-autoloads.el" tmp-dir))
@@ -205,6 +206,42 @@
             (should (memq #'cli/lazy-sample command-line-functions))))
       (when (featurep 'clix-lazy-sample)
         (unload-feature 'clix-lazy-sample t))
+      (delete-directory tmp-dir t))))
+
+(ert-deftest clix-test/register-autoload-dispatch ()
+  "Cross-version `clix-register-autoload' defers loading until flag match."
+  (let* ((tmp-dir (make-temp-file "clix-manual-autoload-" t))
+         (src-file (expand-file-name "clix-manual-sample.el" tmp-dir))
+         (load-path (cons tmp-dir load-path))
+         (command-line-functions nil)
+         (clix--entries (copy-sequence clix--entries))
+         (clix--autoload-handlers nil))
+    (unwind-protect
+        (progn
+          (with-temp-file src-file
+            (insert ";;; clix-manual-sample.el --- Sample -*- lexical-binding: t; -*-\n"
+                    "(require 'clix)\n"
+                    "(defvar clix-manual-sample-ran nil)\n"
+                    "(defun cli/manual-sample ()\n"
+                    "  (when (clix--flag-match-p \"--manual-sample\" t)\n"
+                    "    (setq clix-manual-sample-ran (pop command-line-args-left))\n"
+                    "    t))\n"
+                    "(provide 'clix-manual-sample)\n"))
+          (autoload 'cli/manual-sample "clix-manual-sample")
+          (clix-register-autoload 'manual-sample "--manual-sample"
+                                  "Manual sample flag." t #'cli/manual-sample)
+          (should-not (featurep 'clix-manual-sample))
+          (should (memq #'clix-dispatch command-line-functions))
+          (let ((argi "--other") (command-line-args-left '("keep")))
+            (should-not (clix-dispatch))
+            (should-not (featurep 'clix-manual-sample))
+            (should (equal command-line-args-left '("keep"))))
+          (let ((argi "--manual-sample") (command-line-args-left '("payload")))
+            (should (clix-dispatch))
+            (should (featurep 'clix-manual-sample))
+            (should (equal (symbol-value 'clix-manual-sample-ran) "payload"))))
+      (when (featurep 'clix-manual-sample)
+        (unload-feature 'clix-manual-sample t))
       (delete-directory tmp-dir t))))
 
 (provide 'test-clix)

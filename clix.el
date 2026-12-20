@@ -65,7 +65,6 @@ VAR, or in `clix-arg-NAME' when VAR is omitted.  Options accept both
 runs immediately, or on HOOK if specified.  FINAL is evaluated after
 ACTION and, if non-nil, exits Emacs with status zero.  An error in
 ACTION prevents the exit."
-  (declare (autoload-macro expand))
   (let* ((name-str (symbol-name name))
          (fn-name (intern (format "cli/%s" name-str)))
          (run-fn-name (intern (format "cli/%s-run" name-str)))
@@ -103,6 +102,8 @@ ACTION prevents the exit."
                  ,@(when final `((when ,final (kill-emacs 0))))))
              (add-hook ',hook-sym #',run-fn-name)))
        (add-to-list 'command-line-functions #',fn-name))))
+
+(function-put 'register-clix-flag 'autoload-macro 'expand)
 
 ;;;###autoload
 (defalias 'clix-register-flag #'register-clix-flag)
