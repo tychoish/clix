@@ -164,5 +164,48 @@
       (with-output-to-string (should (cli/help-command)))
       (should called))))
 
+(ert-deftest clix-test/autoload-expansion-lazy-dispatch ()
+  "Autoloaded `register-clix-flag' defers loading its library until flag match."
+  (let* ((tmp-dir (make-temp-file "clix-autoload-" t))
+         (src-file (expand-file-name "clix-lazy-sample.el" tmp-dir))
+         (autoloads-file (expand-file-name "clix-lazy-sample-autoloads.el" tmp-dir))
+         (load-path (cons tmp-dir load-path))
+         (command-line-functions nil)
+         (clix--entries (copy-sequence clix--entries))
+         (clix--autoload-handlers nil))
+    (unwind-protect
+        (progn
+          (with-temp-file src-file
+            (insert ";;; clix-lazy-sample.el --- Sample -*- lexical-binding: t; -*-\n"
+                    "(require 'clix)\n"
+                    "(defvar clix-lazy-sample-ran nil)\n"
+                    ";;;###autoload\n"
+                    "(register-clix-flag lazy-sample\n"
+                    "  :flag \"--lazy-sample\"\n"
+                    "  :doc \"Lazy sample flag.\"\n"
+                    "  :action (setq clix-lazy-sample-ran clix-arg-lazy-sample))\n"
+                    "(provide 'clix-lazy-sample)\n"))
+          (require 'loaddefs-gen)
+          (loaddefs-generate tmp-dir autoloads-file)
+          (load autoloads-file nil t)
+          (should-not (featurep 'clix-lazy-sample))
+          (should (autoloadp (symbol-function 'cli/lazy-sample)))
+          (should (memq #'clix-dispatch command-line-functions))
+          (should (string-match-p "--lazy-sample VALUE"
+                                  (with-output-to-string (clix-help))))
+          (let ((argi "--other") (command-line-args-left '("keep")))
+            (should-not (clix-dispatch))
+            (should-not (featurep 'clix-lazy-sample))
+            (should (equal command-line-args-left '("keep"))))
+          (let ((argi "--lazy-sample") (command-line-args-left '("payload")))
+            (should (clix-dispatch))
+            (should (featurep 'clix-lazy-sample))
+            (should (equal (symbol-value 'clix-lazy-sample-ran) "payload"))
+            (should-not (assq 'lazy-sample clix--autoload-handlers))
+            (should (memq #'cli/lazy-sample command-line-functions))))
+      (when (featurep 'clix-lazy-sample)
+        (unload-feature 'clix-lazy-sample t))
+      (delete-directory tmp-dir t))))
+
 (provide 'test-clix)
 ;;; test-clix.el ends here
